@@ -10,10 +10,14 @@ import { Prisma } from '../generated/prisma/client.js';
 import { PaginationDto } from '../common/dto/pagination.dto.js';
 import { ListOrdersDto } from './dto/list-orders.dto.js';
 import { paginate, paginationArgs } from '../common/utils/pagination.util.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async create(userId: string, dto: CreateOrderDto) {
     const ticketTypeIds = dto.items.map((item) => item.ticketTypeId);
@@ -160,9 +164,7 @@ export class OrdersService {
   async findAll(userId: string, dto: ListOrdersDto) {
     const where: Prisma.OrderWhereInput = {
       userId,
-      ...(dto.q
-        ? { reference: { contains: dto.q, mode: 'insensitive' } }
-        : {}),
+      ...(dto.q ? { reference: { contains: dto.q, mode: 'insensitive' } } : {}),
       ...(dto.status ? { status: dto.status } : {}),
     };
 
@@ -191,7 +193,7 @@ export class OrdersService {
 
   /** Release a pending reservation before its expiry. */
   async cancel(orderId: string, userId: string) {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const order = await tx.order.findFirst({
         where: { id: orderId, userId },
         select: { id: true, status: true, expiresAt: true, items: true },
@@ -230,5 +232,16 @@ export class OrdersService {
 
       return { message: 'Order cancelled' };
     });
+
+    await this.notifications.create({
+      userId,
+      type: 'ORDER_CANCELLED',
+      title: 'Order cancelled',
+      body: 'Your order was cancelled and the reserved tickets were released.',
+      dedupeKey: `ORDER_CANCELLED:${orderId}`,
+      data: { orderId },
+    });
+
+    return { message: result.message };
   }
 }

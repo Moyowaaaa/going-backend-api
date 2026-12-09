@@ -6,9 +6,10 @@ import { MockPaymentProviderClient } from './mock-payment-provider.client.js';
 import { PaymentProviderClient } from './payment-provider.client.js';
 import { PaymentsController } from './payments.controller.js';
 import { PaymentsService } from './payments.service.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, NotificationsModule],
   controllers: [PaymentsController],
   providers: [
     PaymentsService,
@@ -18,8 +19,8 @@ import { PaymentsService } from './payments.service.js';
         process.env.PAYMENT_PROVIDER === 'mock'
           ? new MockPaymentProviderClient()
           : process.env.PAYMENT_PROVIDER === 'flutterwave'
-          ? new FlutterwaveClient()
-          : new PaystackClient(),
+            ? new FlutterwaveClient()
+            : new PaystackClient(),
     },
   ],
   exports: [PaymentsService],

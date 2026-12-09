@@ -1,7 +1,13 @@
 {
   "permissions": {
     "allow": [
-      "Bash(curl -sS -m 5 -o /dev/null -w '%{http_code}\\\\n' http://localhost:4000)"
+      "Bash(curl -sS -m 5 -o /dev/null -w '%{http_code}\\\\n' http://localhost:4000)",
+      "PowerShell(node test/cloudinary-delete-check.mjs)",
+      "Bash(ngrok --version)",
+      "Bash(curl -sS -m 10 http://localhost:4000/docs-json)",
+      "Bash(npx --yes ngrok --version)",
+      "Bash(npx --yes ngrok config check)",
+      "Bash(timeout 15 npx --yes ngrok http 4000 --log=stdout)"
     ]
   }
 }

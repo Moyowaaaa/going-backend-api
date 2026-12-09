@@ -14,6 +14,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { StorageModule } from './common/storage/storage.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { IssuedTicketsModule } from './issued-tickets/issued-tickets.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { IssuedTicketsModule } from './issued-tickets/issued-tickets.module.js';
     OrdersModule,
     PaymentsModule,
     IssuedTicketsModule,
+    NotificationsModule,
     VenuesModule,
     StorageModule,
     ScheduleModule.forRoot(),

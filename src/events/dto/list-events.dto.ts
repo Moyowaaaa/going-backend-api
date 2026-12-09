@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString } from 'class-validator';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { EventCategory } from '../../generated/prisma/enums.js';
 import { PaginationDto } from '../../common/dto/pagination.dto.js';
 
@@ -26,4 +26,14 @@ export class ListEventsDto extends PaginationDto {
   @IsOptional()
   @IsString()
   category?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Case-insensitive match on the venue city ("Lagos" matches "lagos"). Events without a venue are dropped when this is set.',
+    example: 'Lagos',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  city?: string;
 }

@@ -16,6 +16,7 @@ import {
   REFRESH_TOKEN_TTL_MS,
 } from './utils/refresh-token.util.js';
 import { RefreshDto } from './dto/refresh.dto.js';
+import { UpdateProfileDto } from './dto/update-profile.dto.js';
 
 const PUBLIC_USER_SELECT = {
   id: true,
@@ -96,6 +97,21 @@ export class AuthService {
         isEmailVerified: user.isEmailVerified,
       },
     };
+  }
+
+  /**
+   * Updates the editable part of the signed-in user's profile. Omitted fields
+   * keep their stored value, so a client can send only what changed.
+   */
+  async updateProfile(userId: string, dto: UpdateProfileDto) {
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...(dto.firstName !== undefined ? { firstName: dto.firstName } : {}),
+        ...(dto.lastName !== undefined ? { lastName: dto.lastName } : {}),
+      },
+      select: PUBLIC_USER_SELECT,
+    });
   }
 
   /**

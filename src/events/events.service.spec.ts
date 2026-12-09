@@ -192,6 +192,47 @@ describe('EventsService', () => {
     });
   });
 
+  it('narrows the feed to the venue city, trimmed and case-insensitive', async () => {
+    prisma.event.findMany.mockResolvedValue([]);
+    prisma.event.count.mockResolvedValue(0);
+
+    await service.findAll({ city: '  Lagos ' });
+
+    const { where } = prisma.event.findMany.mock.calls[0][0] as {
+      where: unknown;
+    };
+    expect(where).toMatchObject({
+      venue: { is: { city: { equals: 'Lagos', mode: 'insensitive' } } },
+    });
+  });
+
+  it('ignores a blank city', async () => {
+    prisma.event.findMany.mockResolvedValue([]);
+    prisma.event.count.mockResolvedValue(0);
+
+    await service.findAll({ city: '   ' });
+
+    const { where } = prisma.event.findMany.mock.calls[0][0] as {
+      where: Record<string, unknown>;
+    };
+    expect(where).not.toHaveProperty('venue');
+  });
+
+  it('applies the city alongside a category', async () => {
+    prisma.event.findMany.mockResolvedValue([]);
+    prisma.event.count.mockResolvedValue(0);
+
+    await service.findAllInCategory({ category: 'music', city: 'lagos' });
+
+    const { where } = prisma.event.findMany.mock.calls[0][0] as {
+      where: unknown;
+    };
+    expect(where).toMatchObject({
+      categories: { has: EventCategory.MUSIC },
+      venue: { is: { city: { equals: 'lagos', mode: 'insensitive' } } },
+    });
+  });
+
   describe('lifecycle', () => {
     it('cancels a published event and closes ticket sales', async () => {
       prisma.event.findFirst.mockResolvedValue(ownedEvent(EventStatus.PUBLISHED));
@@ -247,6 +288,30 @@ describe('EventsService', () => {
         'This event cannot be deleted because tickets have already been sold',
       );
       expect(prisma.event.delete).not.toHaveBeenCalled();
+    });
+
+    it('deletes a draft and its stored files', async () => {
+      prisma.event.findFirst.mockResolvedValue(
+        ownedEvent(EventStatus.DRAFT, 'http://localhost:4000/uploads/cover.jpg'),
+      );
+      prisma.eventImage.findMany.mockResolvedValue([
+        { publicId: 'gallery-1.jpg' },
+        { publicId: 'gallery-2.jpg' },
+      ]);
+
+      const result = await service.delete('user-1', 'event-1');
+
+      expect(result).toBe('Event successfully deleted');
+      expect(prisma.event.delete).toHaveBeenCalledWith({
+        where: { id: 'event-1' },
+      });
+      expect(prisma.eventImage.findMany).toHaveBeenCalledWith({
+        where: { eventId: 'event-1' },
+        select: { publicId: true },
+      });
+      expect(storage.remove).toHaveBeenCalledWith('old.jpg');
+      expect(storage.remove).toHaveBeenCalledWith('gallery-1.jpg');
+      expect(storage.remove).toHaveBeenCalledWith('gallery-2.jpg');
     });
 
     it('404s when the event belongs to someone else', async () => {

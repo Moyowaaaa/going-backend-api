@@ -5,6 +5,7 @@ import { PaymentProvider } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PaymentProviderClient } from './payment-provider.client.js';
 import { PaymentsService } from './payments.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 const reference = '11111111-2222-4333-8444-555555555555';
 const orderId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -47,13 +48,17 @@ function makePrisma(orderStatus = 'PENDING') {
   const prisma = {
     order: { findFirst: vi.fn().mockResolvedValue(order) },
     payment: {
-      create: vi.fn().mockResolvedValue({ id: 'payment-1', providerReference: reference }),
+      create: vi
+        .fn()
+        .mockResolvedValue({ id: 'payment-1', providerReference: reference }),
       findUnique: vi.fn().mockResolvedValue(payment),
       update: vi.fn().mockResolvedValue(payment),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     ticket: { createMany: vi.fn().mockResolvedValue({ count: 2 }) },
-    $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) =>
+      callback(tx),
+    ),
   };
 
   return { prisma, tx, payment };
@@ -106,6 +111,7 @@ describe('PaymentsService', () => {
         PaymentsService,
         { provide: PrismaService, useValue: prisma },
         { provide: PaymentProviderClient, useValue: provider },
+        { provide: NotificationsService, useValue: { create: vi.fn() } },
       ],
     }).compile();
 
@@ -120,14 +126,49 @@ describe('PaymentsService', () => {
         data: expect.objectContaining({ provider: PaymentProvider.PAYSTACK }),
       }),
     );
+    if (result.free) {
+      throw new Error('expected a provider-backed payment');
+    }
+
     expect(result.checkoutUrl).toBe('https://checkout.example/pay');
     expect(result.reference).toBe(reference);
   });
 
+  it('pays a free order immediately without a provider charge', async () => {
+    prisma.order.findFirst.mockResolvedValue({
+      id: orderId,
+      reference: 'ORD-1',
+      status: 'PENDING',
+      total: 0,
+      currency: 'NGN',
+      expiresAt: new Date(Date.now() + 60_000),
+      user: { email: 'buyer@example.com' },
+      items: [{ id: 'item-1', ticketTypeId: 'type-1', quantity: 2 }],
+    });
+
+    const result = await service.initialize('user-1', orderId);
+
+    expect(result).toEqual({
+      free: true,
+      orderId,
+      amount: 0,
+      currency: 'NGN',
+      orderExpiresAt: expect.any(Date),
+    });
+    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(provider.initialize).not.toHaveBeenCalled();
+    expect(tx.order.updateMany).toHaveBeenCalledWith({
+      where: { id: orderId, status: 'PENDING' },
+      data: { status: 'PAID' },
+    });
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.ticket.createMany).toHaveBeenCalled();
+  });
+
   it('rejects a webhook with the wrong hash', async () => {
-    await expect(service.handleWebhook('wrong', payload)).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
+    await expect(
+      service.handleWebhook('wrong', payload),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(provider.verify).not.toHaveBeenCalled();
   });
 

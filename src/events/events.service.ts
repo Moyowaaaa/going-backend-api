@@ -31,6 +31,7 @@ const EVENT_WITH_IMAGES = {
   omit: { CoverImagePublicId: true },
   include: {
     images: { orderBy: { position: 'asc' }, omit: { publicId: true } },
+    venue: { select: { name: true, address: true, city: true } },
   },
 } as const;
 
@@ -75,12 +76,26 @@ export class EventsService {
       : visible;
   }
 
+  /** `city` narrows to events whose venue is in that city. */
+  private cityFilter(city?: string): Prisma.EventWhereInput {
+    const trimmed = city?.trim();
+
+    if (!trimmed) {
+      return {};
+    }
+
+    return {
+      venue: { is: { city: { equals: trimmed, mode: 'insensitive' } } },
+    };
+  }
+
   async findAll(dto: ListEventsDto, userId?: string) {
     const where: Prisma.EventWhereInput = {
       ...this.visibility(userId),
       ...(dto.q
         ? { title: { contains: dto.q, mode: 'insensitive' } }
         : {}),
+      ...this.cityFilter(dto.city),
     };
 
     return this.listEvents(where, dto);
@@ -97,6 +112,7 @@ export class EventsService {
     const where: Prisma.EventWhereInput = {
       ...this.visibility(userId),
       ...(category ? { categories: { has: category as EventCategory } } : {}),
+      ...this.cityFilter(dto.city),
     };
 
     return this.listEvents(where, dto);
@@ -530,7 +546,7 @@ export class EventsService {
 
   //delete single event
   async delete(userId: string, eventId: string) {
-    await this.findOwnedEvent(eventId, userId);
+    const event = await this.findOwnedEvent(eventId, userId);
 
     const soldTickets = await this.prismaService.ticketType.count({
       where: { eventId, sold: { gt: 0 } },
@@ -541,6 +557,12 @@ export class EventsService {
         'This event cannot be deleted because tickets have already been sold',
       );
     }
+
+    // Read the gallery before the rows cascade away so its files can be removed.
+    const images = await this.prismaService.eventImage.findMany({
+      where: { eventId },
+      select: { publicId: true },
+    });
 
     try {
       await this.prismaService.event.delete({
@@ -559,6 +581,12 @@ export class EventsService {
       }
       throw error;
     }
+
+    await Promise.all(
+      [event.CoverImagePublicId, ...images.map((image) => image.publicId)]
+        .filter((publicId): publicId is string => Boolean(publicId))
+        .map((publicId) => this.storage.remove(publicId)),
+    );
 
     return 'Event successfully deleted';
   }

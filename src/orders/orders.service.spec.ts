@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { OrdersService } from './orders.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 describe('OrdersService', () => {
   let service: OrdersService;
@@ -10,6 +11,7 @@ describe('OrdersService', () => {
       providers: [
         OrdersService,
         { provide: PrismaService, useValue: {} },
+        { provide: NotificationsService, useValue: { create: vi.fn() } },
       ],
     }).compile();
 

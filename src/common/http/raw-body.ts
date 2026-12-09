@@ -23,6 +23,8 @@ function capturePaystackBody(
  * those bytes away, so capture them before parsing for the webhook route only.
  */
 export function configureRawBody(app: INestApplication): void {
-  app.use(express.json({ verify: capturePaystackBody }));
+  // Cover and gallery uploads arrive as base64 JSON. One 5 MB photo encodes
+  // to a little under 7 MB, so the default 100 KB parser would refuse it.
+  app.use(express.json({ limit: '8mb', verify: capturePaystackBody }));
   app.use(express.urlencoded({ extended: true, verify: capturePaystackBody }));
 }

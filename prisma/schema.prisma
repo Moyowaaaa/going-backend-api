@@ -77,6 +77,14 @@ enum PaymentProvider {
   FLUTTERWAVE
 }
 
+enum NotificationType {
+  ORDER_CONFIRMED
+  ORDER_EXPIRED
+  ORDER_CANCELLED
+  PAYMENT_FAILED
+  EVENT_REMINDER
+}
+
 // User Model
 model User {
   id               String @id @default(uuid())
@@ -88,6 +96,8 @@ model User {
 
   orders        Order[]
   refreshTokens RefreshToken[]
+  notifications Notification[]
+  pushDevices   PushDevice[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -264,6 +274,37 @@ model Payment {
 
   @@index([orderId])
   @@index([status])
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String
+  data      Json?
+  dedupeKey String           @unique
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+}
+
+model PushDevice {
+  id            String   @id @default(uuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expoPushToken String   @unique
+  platform      String
+  eventReminders Boolean @default(true)
+  orderUpdates  Boolean  @default(true)
+  lastSeenAt    DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([userId])
 }
 
 model Ticket {
