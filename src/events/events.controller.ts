@@ -10,12 +10,14 @@ import {
   Query,
   UploadedFile,
   UploadedFiles,
+  UseFilters,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiParam } from '@nestjs/swagger';
 import { EventsService } from './events.service.js';
+import { ImageUploadFilter } from './image-upload.filter.js';
 import { AuthGuard, OptionalAuthGuard } from '../auth/guards/auth.guards.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { CreateEventDto } from './dto/create-event.dto.js';
@@ -57,6 +59,8 @@ import {
 } from '../common/storage/image-storage.service.js';
 import { EventImageResponse } from './dto/event-image.response.js';
 import { ReorderImagesDto } from './dto/reorder-images.dto.js';
+import { EncodedImageDto } from './dto/encoded-image.dto.js';
+import { decodeEncodedImage } from '../common/storage/encoded-image.js';
 
 @ApiControllerTag('Events')
 @Controller('events')
@@ -272,6 +276,7 @@ export class EventsController {
 
   @Post(':id/cover')
   @UseGuards(AuthGuard)
+  @UseFilters(ImageUploadFilter)
   @UseInterceptors(
     FileInterceptor('cover', { limits: { fileSize: MAX_IMAGE_BYTES, files: 1 } }),
   )
@@ -333,6 +338,38 @@ export class EventsController {
     return this.eventsService.uploadCover(id, organizerId, file);
   }
 
+  @Post(':id/cover/encoded')
+  @UseGuards(AuthGuard)
+  @ApiCreate({
+    summary: 'Upload an event cover image as base64',
+    description:
+      'Same result as the multipart cover upload. The body is JSON `{ data }` where data is a base64 JPEG, PNG or WebP, at most 5 MB once decoded. Used by the mobile app, which cannot read the photo-picker file as a multipart part.',
+    responseDescription: 'Cover image stored; event updated.',
+    model: EventResponse,
+    example: eventWithCoverExample,
+    protected: true,
+  })
+  @ApiParam({
+    name: 'id',
+    format: 'uuid',
+    example: eventExample.id,
+  })
+  @ApiNotFound(
+    'No event with this id belongs to the signed-in user.',
+    'Event not found',
+  )
+  uploadCoverEncoded(
+    @Param('id') id: string,
+    @Body() body: EncodedImageDto,
+    @CurrentUser('id') organizerId: string,
+  ) {
+    return this.eventsService.uploadCover(
+      id,
+      organizerId,
+      decodeEncodedImage(body.data),
+    );
+  }
+
   @Delete(':id/cover')
   @UseGuards(AuthGuard)
   @ApiDelete({
@@ -359,6 +396,7 @@ export class EventsController {
 
   @Post(':id/images')
   @UseGuards(AuthGuard)
+  @UseFilters(ImageUploadFilter)
   @UseInterceptors(
     FilesInterceptor('images', MAX_GALLERY_IMAGES, {
       limits: { fileSize: MAX_IMAGE_BYTES, files: MAX_GALLERY_IMAGES },
@@ -424,6 +462,37 @@ export class EventsController {
     @CurrentUser('id') organizerId: string,
   ) {
     return this.eventsService.addImages(id, organizerId, files);
+  }
+
+  @Post(':id/images/encoded')
+  @UseGuards(AuthGuard)
+  @ApiCreate({
+    summary: 'Upload one gallery image as base64',
+    description:
+      'Appends one base64 JPEG, PNG or WebP to the gallery and returns the full gallery in display order. Same limits as the multipart gallery upload. Send one photo per request.',
+    responseDescription: 'Gallery images stored.',
+    model: EventImageResponse,
+    isArray: true,
+    example: eventWithImagesExample.images,
+    protected: true,
+  })
+  @ApiParam({
+    name: 'id',
+    format: 'uuid',
+    example: eventExample.id,
+  })
+  @ApiNotFound(
+    'No event with this id belongs to the signed-in user.',
+    'Event not found',
+  )
+  addEncodedImage(
+    @Param('id') id: string,
+    @Body() body: EncodedImageDto,
+    @CurrentUser('id') organizerId: string,
+  ) {
+    return this.eventsService.addImages(id, organizerId, [
+      decodeEncodedImage(body.data),
+    ]);
   }
 
   @Put(':id/images/order')
@@ -545,7 +614,7 @@ export class EventsController {
     example: 'Event successfully deleted',
     protected: true,
     description:
-      'Deletes an event owned by the signed-in user. Refused once tickets have been sold or an order references the event.',
+      'Deletes an event owned by the signed-in user, drafts included. The stored cover and gallery files are deleted too. Refused once tickets have been sold or an order references the event.',
   })
   @ApiParam({
     name: 'id',

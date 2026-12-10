@@ -37,7 +37,7 @@ export class PaymentsController {
   @ApiOperation({
     summary: 'Start payment for a pending order',
     description:
-      'Creates a charge with the configured provider (Paystack by default) and returns its hosted checkout URL. The order reservation stays held until it expires.',
+      'Creates a charge with the configured provider (Paystack by default) and returns its hosted checkout URL. The order reservation stays held until it expires. An order whose total is zero is paid and ticketed immediately instead: the response then has free: true, no paymentId and no checkoutUrl.',
   })
   @ApiResponse({ status: 201, type: PaymentInitResponse })
   @ApiResponse({ status: 400, description: 'Order expired or already paid' })

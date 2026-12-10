@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   HttpStatus,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -10,6 +11,7 @@ import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { LogoutDto, RefreshDto } from './dto/refresh.dto.js';
+import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { AuthGuard } from './guards/auth.guards.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from './decorators/current-user.decorator.js';
@@ -19,6 +21,7 @@ import {
   logoutAllExample,
   logoutExample,
   profileExample,
+  publicUserExample,
   registeredUserExample,
   tokenPairExample,
 } from '../common/swagger/samples.js';
@@ -27,11 +30,16 @@ import {
   LogoutAllResponse,
   LogoutResponse,
   ProfileResponse,
+  PublicUserResponse,
   RegisteredUserResponse,
   TokenPairResponse,
 } from './dto/auth.response.js';
 import { ApiControllerTag } from '../common/decorators/api-controller-tag.decorator.js';
-import { ApiCreate, ApiGet } from '../common/decorators/api-operation.decorator.js';
+import {
+  ApiCreate,
+  ApiGet,
+  ApiUpdate,
+} from '../common/decorators/api-operation.decorator.js';
 import {
   ApiConflict,
   ApiValidationError,
@@ -171,5 +179,27 @@ export class AuthController {
   })
   getProfile(@CurrentUser() user: AuthenticatedUser) {
     return user;
+  }
+
+  @Patch('me')
+  @UseGuards(AuthGuard)
+  @ApiUpdate({
+    summary: 'Update current profile',
+    description:
+      'Updates the signed-in user. firstName and lastName are optional; omitted fields keep their stored value. The email cannot be changed here.',
+    responseDescription: 'Profile updated.',
+    model: PublicUserResponse,
+    example: publicUserExample,
+    protected: true,
+  })
+  @ApiValidationError('The body failed validation.', [
+    'firstName should not be empty',
+    'lastName must be shorter than or equal to 50 characters',
+  ])
+  updateProfile(
+    @CurrentUser('id') userId: string,
+    @Body() dto: UpdateProfileDto,
+  ) {
+    return this.authService.updateProfile(userId, dto);
   }
 }

@@ -2,12 +2,16 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { OrderStatus } from '../generated/prisma/enums.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 @Injectable()
 export class OrdersExpirationService {
   private readonly logger = new Logger(OrdersExpirationService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   @Cron(CronExpression.EVERY_MINUTE)
   async expireOrders() {
@@ -18,7 +22,7 @@ export class OrdersExpirationService {
         status: OrderStatus.PENDING,
         expiresAt: { lte: now },
       },
-      select: { id: true },
+      select: { id: true, userId: true, reference: true },
     });
 
     for (const order of expiredOrders) {
@@ -59,7 +63,17 @@ export class OrdersExpirationService {
           return true;
         });
 
-        if (expired) this.logger.log(`Order ${order.id} expired successfully.`);
+        if (expired) {
+          await this.notifications.create({
+            userId: order.userId,
+            type: 'ORDER_EXPIRED',
+            title: 'Payment window expired',
+            body: `Order ${order.reference} expired before payment was completed.`,
+            dedupeKey: `ORDER_EXPIRED:${order.id}`,
+            data: { orderId: order.id },
+          });
+          this.logger.log(`Order ${order.id} expired successfully.`);
+        }
       } catch (error) {
         this.logger.error(
           `Failed to expire order ${order.id}`,

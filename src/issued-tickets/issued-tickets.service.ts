@@ -31,6 +31,8 @@ export class IssuedTicketsService {
                     startDate: true,
                     endDate: true,
                     status: true,
+                    accentColor: true,
+                    categories: true,
                     venue: { select: { name: true, address: true } },
                   },
                 },
