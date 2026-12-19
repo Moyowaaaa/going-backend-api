@@ -15,6 +15,7 @@ import { StorageModule } from './common/storage/storage.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { IssuedTicketsModule } from './issued-tickets/issued-tickets.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { HealthModule } from './health/health.module.js';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { NotificationsModule } from './notifications/notifications.module.js';
     VenuesModule,
     StorageModule,
     ScheduleModule.forRoot(),
+    HealthModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -33,6 +33,6 @@ configureRawBody(app);
   );
   app.useGlobalInterceptors(new TransformInterceptor());
   setupSwagger(app);
-  await app.listen(process.env.PORT ?? 4000);
+  await app.listen(process.env.PORT ?? 5000);
 }
 await bootstrap();

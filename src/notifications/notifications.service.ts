@@ -27,8 +27,13 @@ export class NotificationsService {
     try {
       notification = await this.prisma.notification.create({ data: input });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        return this.prisma.notification.findUnique({ where: { dedupeKey: input.dedupeKey } });
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        return this.prisma.notification.findUnique({
+          where: { dedupeKey: input.dedupeKey },
+        });
       }
       throw error;
     }
@@ -54,12 +59,19 @@ export class NotificationsService {
         orderUpdates: dto.orderUpdates ?? true,
         lastSeenAt: new Date(),
       },
-      select: { id: true, platform: true, eventReminders: true, orderUpdates: true },
+      select: {
+        id: true,
+        platform: true,
+        eventReminders: true,
+        orderUpdates: true,
+      },
     });
   }
 
   async removeDevice(userId: string, expoPushToken: string) {
-    await this.prisma.pushDevice.deleteMany({ where: { userId, expoPushToken } });
+    await this.prisma.pushDevice.deleteMany({
+      where: { userId, expoPushToken },
+    });
     return { message: 'Push device removed' };
   }
 
@@ -110,8 +122,12 @@ export class NotificationsService {
   @Cron('*/5 * * * *')
   async createEventReminders() {
     const now = new Date();
-    const reminderStart = new Date(now.getTime() + 6 * 60 * 60 * 1000 - 5 * 60 * 1000);
-    const reminderCutoff = new Date(now.getTime() + 6 * 60 * 60 * 1000 + 5 * 60 * 1000);
+    const reminderStart = new Date(
+      now.getTime() + 6 * 60 * 60 * 1000 - 5 * 60 * 1000,
+    );
+    const reminderCutoff = new Date(
+      now.getTime() + 6 * 60 * 60 * 1000 + 5 * 60 * 1000,
+    );
     const tickets = await this.prisma.ticket.findMany({
       where: {
         status: 'VALID',
@@ -167,7 +183,12 @@ export class NotificationsService {
   }
 
   private async sendPushNotification(
-    notification: { id: string; type: NotificationType; title: string; body: string },
+    notification: {
+      id: string;
+      type: NotificationType;
+      title: string;
+      body: string;
+    },
     input: CreateNotificationInput,
   ) {
     const devices = await this.prisma.pushDevice.findMany({
@@ -177,7 +198,7 @@ export class NotificationsService {
           ? { eventReminders: true }
           : { orderUpdates: true }),
       },
-      select: { expoPushToken: true },
+      select: { id: true, expoPushToken: true },
     });
 
     if (devices.length === 0) return;
@@ -207,7 +228,29 @@ export class NotificationsService {
       });
 
       if (!response.ok) {
-        this.logger.warn(`Expo push delivery failed with HTTP ${response.status}`);
+        this.logger.warn(
+          `Expo push delivery failed with HTTP ${response.status}`,
+        );
+        return;
+      }
+
+      const result = (await response.json().catch(() => null)) as {
+        data?: Array<{ details?: { error?: string } }>;
+      } | null;
+      const invalidDeviceIds = devices
+        .filter(
+          (_, index) =>
+            result?.data?.[index]?.details?.error === 'DeviceNotRegistered',
+        )
+        .map((device) => device.id);
+
+      if (invalidDeviceIds.length > 0) {
+        await this.prisma.pushDevice.deleteMany({
+          where: { id: { in: invalidDeviceIds } },
+        });
+        this.logger.log(
+          `Removed ${invalidDeviceIds.length} expired push device(s)`,
+        );
       }
     } catch (error) {
       this.logger.warn(`Expo push delivery failed: ${String(error)}`);
