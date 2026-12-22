@@ -96,11 +96,31 @@ model User {
 
   orders        Order[]
   refreshTokens RefreshToken[]
+  authTokens    AuthToken[]
   notifications Notification[]
   pushDevices   PushDevice[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+enum AuthTokenType {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+}
+
+model AuthToken {
+  id        String        @id @default(uuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model RefreshToken {

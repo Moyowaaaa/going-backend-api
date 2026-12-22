@@ -1,10 +1,13 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { Mailer } from '@nestjs/mail';
+import { AuthTokenType } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { hashPassword, verifyPassword } from './utils/password-util.js';
@@ -17,6 +20,13 @@ import {
 } from './utils/refresh-token.util.js';
 import { RefreshDto } from './dto/refresh.dto.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
+import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
+import { ResetPasswordDto } from './dto/reset-password.dto.js';
+import { VerifyEmailDto } from './dto/verify-email.dto.js';
+import { appLink, escapeHtml } from '../mail/mail.transport.js';
+
+const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 
 const PUBLIC_USER_SELECT = {
   id: true,
@@ -30,7 +40,10 @@ const PUBLIC_USER_SELECT = {
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mailer: Mailer,
+  ) {}
 
   //Register user
   async register(registerDto: RegisterDto) {
@@ -59,6 +72,8 @@ export class AuthService {
         createdAt: true,
       },
     });
+
+    await this.sendVerificationEmail(user.id, user.email, user.firstName);
 
     return user;
   }
@@ -209,6 +224,86 @@ export class AuthService {
     return { message: 'Logged out of all sessions' };
   }
 
+  async forgotPassword(dto: ForgotPasswordDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+      select: { id: true, email: true, firstName: true },
+    });
+
+    if (user) {
+      const token = await this.issueAuthToken(
+        user.id,
+        AuthTokenType.PASSWORD_RESET,
+        PASSWORD_RESET_TTL_MS,
+      );
+      await this.sendMail({
+        to: user.email,
+        subject: 'Reset your Going password',
+        heading: `Hi ${user.firstName},`,
+        body: 'Use this link to choose a new password. It expires in 1 hour.',
+        actionUrl: appLink('reset-password', token),
+        token,
+      });
+    }
+
+    return {
+      message:
+        'If that email is registered, we sent a reset link.',
+    };
+  }
+
+  async resetPassword(dto: ResetPasswordDto) {
+    const record = await this.consumeAuthToken(
+      dto.token,
+      AuthTokenType.PASSWORD_RESET,
+    );
+    const passwordHash = await hashPassword(dto.password);
+
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: record.userId },
+        data: { passwordHash },
+      }),
+      this.prisma.refreshToken.updateMany({
+        where: { userId: record.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+
+    return { message: 'Password updated. Sign in with your new password.' };
+  }
+
+  async verifyEmail(dto: VerifyEmailDto) {
+    const record = await this.consumeAuthToken(
+      dto.token,
+      AuthTokenType.EMAIL_VERIFY,
+    );
+
+    const user = await this.prisma.user.update({
+      where: { id: record.userId },
+      data: { isEmailVerified: true },
+      select: PUBLIC_USER_SELECT,
+    });
+
+    return { message: 'Email verified.', user };
+  }
+
+  async resendVerification(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, firstName: true, isEmailVerified: true },
+    });
+
+    if (!user) throw new UnauthorizedException('Invalid session');
+
+    if (user.isEmailVerified) {
+      return { message: 'Email already verified.' };
+    }
+
+    await this.sendVerificationEmail(user.id, user.email, user.firstName);
+    return { message: 'Verification email sent.' };
+  }
+
   /**
    * Delete expired tokens and revoked tokens older than the refresh lifetime,
    * so the table stays bounded.
@@ -226,6 +321,102 @@ export class AuthService {
         ],
       },
     });
+
+    await this.prisma.authToken.deleteMany({
+      where: {
+        OR: [{ expiresAt: { lt: now } }, { usedAt: { not: null } }],
+      },
+    });
+  }
+
+  private async sendVerificationEmail(
+    userId: string,
+    email: string,
+    firstName: string,
+  ) {
+    const token = await this.issueAuthToken(
+      userId,
+      AuthTokenType.EMAIL_VERIFY,
+      EMAIL_VERIFY_TTL_MS,
+    );
+    await this.sendMail({
+      to: email,
+      subject: 'Verify your Going email',
+      heading: `Hi ${firstName},`,
+      body: 'Confirm this email so we can reach you about tickets and orders. The link expires in 24 hours.',
+      actionUrl: appLink('verify-email', token),
+      token,
+    });
+  }
+
+  private async issueAuthToken(
+    userId: string,
+    type: AuthTokenType,
+    ttlMs: number,
+  ) {
+    const token = generateRefreshToken();
+
+    await this.prisma.authToken.updateMany({
+      where: { userId, type, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+
+    await this.prisma.authToken.create({
+      data: {
+        userId,
+        type,
+        tokenHash: hashRefreshToken(token),
+        expiresAt: new Date(Date.now() + ttlMs),
+      },
+    });
+
+    return token;
+  }
+
+  private async consumeAuthToken(token: string, type: AuthTokenType) {
+    const record = await this.prisma.authToken.findUnique({
+      where: { tokenHash: hashRefreshToken(token) },
+    });
+
+    if (
+      !record ||
+      record.type !== type ||
+      record.usedAt ||
+      record.expiresAt.getTime() <= Date.now()
+    ) {
+      throw new BadRequestException('This link is invalid or has expired.');
+    }
+
+    const claimed = await this.prisma.authToken.updateMany({
+      where: { id: record.id, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+
+    if (claimed.count === 0) {
+      throw new BadRequestException('This link is invalid or has expired.');
+    }
+
+    return record;
+  }
+
+  private async sendMail(input: {
+    to: string;
+    subject: string;
+    heading: string;
+    body: string;
+    actionUrl: string;
+    token: string;
+  }) {
+    try {
+      await this.mailer.send({
+        to: input.to,
+        subject: input.subject,
+        html: `<p>${escapeHtml(input.heading)}</p><p>${escapeHtml(input.body)}</p><p><a href="${escapeHtml(input.actionUrl)}">Open Going</a></p><p>Or paste this code: ${escapeHtml(input.token)}</p>`,
+        text: `${input.heading}\n\n${input.body}\n\n${input.actionUrl}\n\nCode: ${input.token}`,
+      });
+    } catch (error) {
+      this.logger.warn(`Mail delivery failed: ${String(error)}`);
+    }
   }
 
   private issueAccessToken(userId: string, email: string) {

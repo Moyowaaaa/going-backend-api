@@ -74,11 +74,12 @@ export class PaymentsService {
     // here: there is nothing to charge and no checkout to send the buyer to.
     if (order.total === 0) {
       const result = await this.completeFreeOrder(order);
+      const copy = await this.notifications.bookingConfirmedCopy(order.id);
       await this.notifications.create({
         userId,
         type: 'ORDER_CONFIRMED',
-        title: 'Order confirmed',
-        body: 'Your free order is confirmed and your tickets are ready in My Tickets.',
+        title: copy.title,
+        body: copy.body,
         dedupeKey: `ORDER_CONFIRMED:${order.id}`,
         data: { orderId: order.id },
       });
@@ -311,12 +312,7 @@ export class PaymentsService {
     }
 
     if (payment.order.status !== 'PENDING') {
-      // The reservation lapsed before payment cleared; fulfilling it now
-      // would oversell. This needs a manual refund.
-      this.logger.error(
-        `Paid order ${payment.order.reference} is ${payment.order.status}; manual refund required`,
-      );
-      return { ignored: 'order-not-pending' };
+      return this.refundUnissuedPayment(payment, verified);
     }
 
     await this.prisma.$transaction(
@@ -342,16 +338,72 @@ export class PaymentsService {
       { isolationLevel: 'Serializable' },
     );
 
+    const copy = await this.notifications.bookingConfirmedCopy(payment.orderId);
     await this.notifications.create({
       userId: payment.order.userId,
       type: 'ORDER_CONFIRMED',
-      title: 'Order confirmed',
-      body: `Payment successful for order ${payment.order.reference}. Your tickets are ready in My Tickets.`,
+      title: copy.title,
+      body: copy.body,
       dedupeKey: `ORDER_CONFIRMED:${payment.orderId}`,
       data: { orderId: payment.orderId, paymentId: payment.id },
     });
 
     return { processed: true };
+  }
+
+  /**
+   * Payment cleared after the reservation lapsed. Refund it so the buyer is
+   * not charged for tickets we cannot issue.
+   */
+  private async refundUnissuedPayment(
+    payment: {
+      id: string;
+      orderId: string;
+      amount: number;
+      currency: string;
+      providerReference: string;
+      order: { userId: string; reference: string; status: string };
+    },
+    verified: { transactionId: string; reference: string },
+  ) {
+    try {
+      await this.provider.refund({
+        reference: verified.reference || payment.providerReference,
+        transactionId: verified.transactionId,
+        amount: payment.amount,
+        currency: payment.currency,
+      });
+    } catch (error) {
+      this.logger.error(
+        `Paid order ${payment.order.reference} is ${payment.order.status}; refund failed: ${String(error)}`,
+      );
+      return { ignored: 'order-not-pending' };
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.payment.update({
+        where: { id: payment.id },
+        data: { status: 'REFUNDED', paidAt: new Date() },
+      }),
+      this.prisma.order.updateMany({
+        where: {
+          id: payment.orderId,
+          status: { in: ['EXPIRED', 'CANCELLED', 'PENDING'] },
+        },
+        data: { status: 'REFUNDED' },
+      }),
+    ]);
+
+    await this.notifications.create({
+      userId: payment.order.userId,
+      type: 'ORDER_CANCELLED',
+      title: 'Payment refunded',
+      body: 'Your payment arrived after the reservation expired, so we refunded it. You can book again if tickets remain.',
+      dedupeKey: `ORDER_REFUNDED:${payment.id}`,
+      data: { orderId: payment.orderId, paymentId: payment.id },
+    });
+
+    return { refunded: true };
   }
 
   private redirectUrl(orderReference: string, requestedUrl?: string): string {

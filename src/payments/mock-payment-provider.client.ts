@@ -4,6 +4,7 @@ import {
   InitializePaymentInput,
   InitializedPayment,
   PaymentProviderClient,
+  RefundPaymentInput,
   VerifiedPayment,
 } from './payment-provider.client.js';
 
@@ -47,5 +48,9 @@ export class MockPaymentProviderClient extends PaymentProviderClient {
       currency: transaction?.currency ?? '',
       transactionId,
     };
+  }
+
+  async refund(input: RefundPaymentInput): Promise<void> {
+    this.transactions.delete(input.reference);
   }
 }

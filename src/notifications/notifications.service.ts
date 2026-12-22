@@ -182,6 +182,112 @@ export class NotificationsService {
       this.logger.log(`Created ${unique.size} event reminder(s)`);
   }
 
+  @Cron('*/5 * * * *')
+  async createDoorsReminders() {
+    const now = new Date();
+    const doorsLeadMs = 3 * 60 * 60 * 1000 + 30 * 60 * 1000;
+    const reminderStart = new Date(now.getTime() + doorsLeadMs - 5 * 60 * 1000);
+    const reminderCutoff = new Date(now.getTime() + doorsLeadMs + 5 * 60 * 1000);
+    const tickets = await this.prisma.ticket.findMany({
+      where: {
+        status: 'VALID',
+        orderItem: {
+          order: { status: 'PAID' },
+          ticketType: {
+            event: {
+              status: 'PUBLISHED',
+              startDate: { gt: reminderStart, lte: reminderCutoff },
+            },
+          },
+        },
+      },
+      select: {
+        orderItem: {
+          select: {
+            order: { select: { userId: true } },
+            ticketType: {
+              select: {
+                event: {
+                  select: {
+                    id: true,
+                    slug: true,
+                    title: true,
+                    venue: { select: { name: true, address: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const unique = new Map<string, CreateNotificationInput>();
+    for (const ticket of tickets) {
+      const userId = ticket.orderItem.order.userId;
+      const event = ticket.orderItem.ticketType.event;
+      const venue = event.venue
+        ? `${event.venue.name} · ${event.venue.address}`
+        : event.title;
+      const dedupeKey = `EVENT_REMINDER:${userId}:${event.id}:DOORS_3H`;
+      unique.set(dedupeKey, {
+        userId,
+        type: NotificationType.EVENT_REMINDER,
+        title: 'Doors open in 3 hours',
+        body: venue,
+        dedupeKey,
+        data: {
+          eventId: event.id,
+          eventSlug: event.slug,
+          reminderHours: 3,
+          reminderKind: 'doors',
+        },
+      });
+    }
+
+    for (const notification of unique.values()) await this.create(notification);
+    if (unique.size > 0)
+      this.logger.log(`Created ${unique.size} doors reminder(s)`);
+  }
+
+  async bookingConfirmedCopy(orderId: string) {
+    const ticket = await this.prisma.ticket.findFirst({
+      where: { orderItem: { orderId } },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        ticketNumber: true,
+        orderItem: {
+          select: {
+            ticketType: {
+              select: { event: { select: { startDate: true } } },
+            },
+          },
+        },
+      },
+    });
+
+    if (!ticket) {
+      return {
+        title: 'Your booking is confirmed',
+        body: 'Your tickets are ready in My Tickets.',
+      };
+    }
+
+    const doors = new Date(
+      ticket.orderItem.ticketType.event.startDate.getTime() - 30 * 60 * 1000,
+    );
+    const time = doors.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: 'Africa/Lagos',
+    });
+
+    return {
+      title: 'Your booking is confirmed',
+      body: `Ticket #${ticket.ticketNumber} • Doors open ${time}`,
+    };
+  }
+
   private async sendPushNotification(
     notification: {
       id: string;

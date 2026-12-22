@@ -8,10 +8,11 @@ import {
 import { createHmac, timingSafeEqual } from 'crypto';
 import { PaymentProvider } from '../generated/prisma/enums.js';
 import {
- InitializePaymentInput,
- InitializedPayment,
- PaymentProviderClient,
- VerifiedPayment,
+  InitializePaymentInput,
+  InitializedPayment,
+  PaymentProviderClient,
+  RefundPaymentInput,
+  VerifiedPayment,
 } from './payment-provider.client.js';
 
 type PaystackResponse<T> = {
@@ -103,6 +104,19 @@ export class PaystackClient extends PaymentProviderClient {
       currency: data.currency,
       transactionId: String(data.id ?? data.reference),
     };
+  }
+
+  async refund(input: RefundPaymentInput): Promise<void> {
+    const secretKey = this.assertConfigured();
+    await this.request('/refund', {
+      method: 'POST',
+      secretKey,
+      body: {
+        transaction: input.reference,
+        amount: input.amount,
+        currency: input.currency,
+      },
+    });
   }
 
   private async request<T>(

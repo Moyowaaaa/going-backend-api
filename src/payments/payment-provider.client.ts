@@ -23,11 +23,20 @@ export interface VerifiedPayment {
   transactionId: string;
 }
 
-/** The one provider operation the payment flow depends on. */
+export interface RefundPaymentInput {
+  reference: string;
+  transactionId: string;
+  amount: number;
+  currency: string;
+}
+
+/** The provider operations the payment flow depends on. */
 export abstract class PaymentProviderClient {
   abstract readonly provider: PaymentProvider;
 
   abstract initialize(input: InitializePaymentInput): Promise<InitializedPayment>;
 
   abstract verify(transactionId: string): Promise<VerifiedPayment>;
+
+  abstract refund(input: RefundPaymentInput): Promise<void>;
 }
