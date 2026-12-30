@@ -1,4 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { HealthCheck, HealthCheckService, PrismaHealthIndicator } from '@nestjs/terminus';
 import { Public } from '../common/decorators/public.decorator.js';
@@ -6,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 
 @ApiTags('Health')
 @Public()
+@SkipThrottle()
 @Controller('health')
 export class HealthController {
   constructor(

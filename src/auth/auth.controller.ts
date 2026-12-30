@@ -7,6 +7,7 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -48,12 +49,15 @@ import {
   ApiValidationError,
 } from '../common/decorators/api-error.decorator.js';
 
+const AUTH_THROTTLE = { default: { limit: 10, ttl: 60_000 } };
+
 @ApiControllerTag('Auth')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('register')
+  @Throttle(AUTH_THROTTLE)
   @ApiCreate({
     summary: 'Register a user',
     description:
@@ -75,6 +79,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @Throttle(AUTH_THROTTLE)
   @ApiCreate({
     summary: 'Log in',
     description:
@@ -105,6 +110,7 @@ export class AuthController {
   }
 
   @Post('forgot-password')
+  @Throttle(AUTH_THROTTLE)
   @ApiCreate({
     summary: 'Request a password reset',
     description:
@@ -118,6 +124,7 @@ export class AuthController {
   }
 
   @Post('reset-password')
+  @Throttle(AUTH_THROTTLE)
   @ApiCreate({
     summary: 'Reset a password',
     description:
@@ -133,6 +140,7 @@ export class AuthController {
   }
 
   @Post('verify-email')
+  @Throttle(AUTH_THROTTLE)
   @ApiCreate({
     summary: 'Verify an email address',
     description: 'Marks the account email as verified from a one-time token.',
@@ -148,6 +156,7 @@ export class AuthController {
 
   @Post('resend-verification')
   @UseGuards(AuthGuard)
+  @Throttle(AUTH_THROTTLE)
   @ApiCreate({
     summary: 'Resend the verification email',
     description:
@@ -161,6 +170,7 @@ export class AuthController {
   }
 
   @Post('refresh')
+  @Throttle(AUTH_THROTTLE)
   @ApiCreate({
     summary: 'Refresh tokens',
     description:
