@@ -46,7 +46,10 @@ function makePrisma(orderStatus = 'PENDING') {
   };
 
   const prisma = {
-    order: { findFirst: vi.fn().mockResolvedValue(order) },
+    order: {
+      findFirst: vi.fn().mockResolvedValue(order),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
     payment: {
       create: vi
         .fn()
@@ -56,8 +59,13 @@ function makePrisma(orderStatus = 'PENDING') {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     ticket: { createMany: vi.fn().mockResolvedValue({ count: 2 }) },
-    $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) =>
-      callback(tx),
+    $transaction: vi.fn(
+      async (
+        callback:
+          | ((client: typeof tx) => unknown)
+          | Promise<unknown>[],
+      ) =>
+        Array.isArray(callback) ? Promise.all(callback) : callback(tx),
     ),
   };
 
@@ -82,6 +90,7 @@ describe('PaymentsService', () => {
   let provider: {
     initialize: ReturnType<typeof vi.fn>;
     verify: ReturnType<typeof vi.fn>;
+    refund: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(async () => {
@@ -104,6 +113,7 @@ describe('PaymentsService', () => {
         currency: 'NGN',
         transactionId: '987654',
       }),
+      refund: vi.fn().mockResolvedValue(undefined),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -111,7 +121,16 @@ describe('PaymentsService', () => {
         PaymentsService,
         { provide: PrismaService, useValue: prisma },
         { provide: PaymentProviderClient, useValue: provider },
-        { provide: NotificationsService, useValue: { create: vi.fn() } },
+        {
+          provide: NotificationsService,
+          useValue: {
+            create: vi.fn(),
+            bookingConfirmedCopy: vi.fn().mockResolvedValue({
+              title: 'Your booking is confirmed',
+              body: 'Ticket #GO-TEST • Doors open 7:00 PM',
+            }),
+          },
+        },
       ],
     }).compile();
 
@@ -204,12 +223,13 @@ describe('PaymentsService', () => {
     expect(tx.ticket.createMany).not.toHaveBeenCalled();
   });
 
-  it('does not issue tickets for an order that is no longer pending', async () => {
+  it('refunds a payment that clears after the reservation expired', async () => {
     prisma.payment.findUnique.mockResolvedValue(makePrisma('EXPIRED').payment);
 
     await expect(service.handleWebhook('test-hash', payload)).resolves.toEqual({
-      ignored: 'order-not-pending',
+      refunded: true,
     });
+    expect(provider.refund).toHaveBeenCalled();
     expect(tx.ticket.createMany).not.toHaveBeenCalled();
   });
 

@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UnauthorizedException } from '@nestjs/common';
 import { createHash } from 'crypto';
+import { Mailer } from '@nestjs/mail';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuthService } from './auth.service.js';
 import { hashPassword } from './utils/password-util.js';
@@ -44,7 +45,11 @@ describe('AuthService', () => {
     );
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [AuthService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        AuthService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: Mailer, useValue: { send: vi.fn().mockResolvedValue({}) } },
+      ],
     }).compile();
 
     service = module.get<AuthService>(AuthService);

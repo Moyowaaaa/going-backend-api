@@ -110,8 +110,12 @@ export class EventsController {
   }
 
   @Get(':slug')
+  @UseGuards(OptionalAuthGuard)
+  @ApiOptionalAuth()
   @ApiGet({
     summary: 'Get an event by slug',
+    description:
+      'Returns the event. Drafts are visible only to the organizer who sends a valid Bearer token. Anyone else gets the same 404 as a missing slug. A Bearer token, when sent, must be valid.',
     responseDescription: 'The event.',
     model: EventResponse,
     example: eventExample,
@@ -127,8 +131,11 @@ export class EventsController {
     `No event with slug: ${eventExample.slug} found`,
     'Not Found',
   )
-  findOneSlug(@Param('slug') slug: string) {
-    return this.eventsService.findOneSlug(slug);
+  findOneSlug(
+    @Param('slug') slug: string,
+    @CurrentUser('id') userId?: string,
+  ) {
+    return this.eventsService.findOneSlug(slug, userId);
   }
 
   @Post()

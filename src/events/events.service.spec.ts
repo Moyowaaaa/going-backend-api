@@ -10,6 +10,7 @@ type MockPrisma = {
     findMany: ReturnType<typeof vi.fn>;
     count: ReturnType<typeof vi.fn>;
     findFirst: ReturnType<typeof vi.fn>;
+    findUnique: ReturnType<typeof vi.fn>;
     findUniqueOrThrow: ReturnType<typeof vi.fn>;
     updateManyAndReturn: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
@@ -48,6 +49,7 @@ describe('EventsService', () => {
         findMany: vi.fn(),
         count: vi.fn(),
         findFirst: vi.fn(),
+        findUnique: vi.fn(),
         findUniqueOrThrow: vi.fn(),
         updateManyAndReturn: vi.fn(),
         update: vi.fn(),
@@ -156,6 +158,48 @@ describe('EventsService', () => {
     expect(where).toEqual({
       OR: [{ status: { not: 'DRAFT' } }, { organizerId: 'user-1' }],
     });
+  });
+
+  it('hides a draft from anyone who is not the organizer', async () => {
+    prisma.event.findUnique.mockResolvedValue({
+      id: 'event-1',
+      slug: 'secret-night',
+      organizerId: 'user-1',
+      status: EventStatus.DRAFT,
+    });
+
+    await expect(service.findOneSlug('secret-night')).rejects.toThrow(
+      'No event with slug: secret-night found',
+    );
+    await expect(
+      service.findOneSlug('secret-night', 'user-2'),
+    ).rejects.toThrow('No event with slug: secret-night found');
+  });
+
+  it('lets the organizer open their own draft by slug', async () => {
+    const draft = {
+      id: 'event-1',
+      slug: 'secret-night',
+      organizerId: 'user-1',
+      status: EventStatus.DRAFT,
+    };
+    prisma.event.findUnique.mockResolvedValue(draft);
+
+    await expect(service.findOneSlug('secret-night', 'user-1')).resolves.toEqual(
+      draft,
+    );
+  });
+
+  it('returns a published event to an anonymous caller', async () => {
+    const published = {
+      id: 'event-1',
+      slug: 'lagos-live',
+      organizerId: 'user-1',
+      status: EventStatus.PUBLISHED,
+    };
+    prisma.event.findUnique.mockResolvedValue(published);
+
+    await expect(service.findOneSlug('lagos-live')).resolves.toEqual(published);
   });
 
   it('hides drafts entirely from anonymous callers', async () => {

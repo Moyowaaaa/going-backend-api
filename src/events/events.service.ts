@@ -137,7 +137,7 @@ export class EventsService {
   }
 
   //Find single event by slug
-  async findOneSlug(slug: string) {
+  async findOneSlug(slug: string, userId?: string) {
     const event = await this.prismaService.event.findUnique({
       where: {
         slug: slug,
@@ -146,6 +146,13 @@ export class EventsService {
     });
     if (!event)
       throw new NotFoundException(`No event with slug: ${slug} found`);
+
+    // Drafts are private to the organizer. Everyone else gets the same 404
+    // as a missing slug, so a guessed URL cannot confirm the draft exists.
+    if (event.status === EventStatus.DRAFT && event.organizerId !== userId) {
+      throw new NotFoundException(`No event with slug: ${slug} found`);
+    }
+
     return event;
   }
 
@@ -174,7 +181,9 @@ export class EventsService {
    * existing `venueId` or a nested `venue` picked from a place search; the
    * nested form is created here so the event and its venue land together.
    */
-  private async resolveVenueId(dto: Partial<CreateEventDto>): Promise<string | undefined> {
+  private async resolveVenueId(
+    dto: Partial<CreateEventDto>,
+  ): Promise<string | undefined> {
     const nested = dto.venueInput;
 
     if (dto.venueId && nested?.venue) {

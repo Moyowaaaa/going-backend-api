@@ -4,6 +4,7 @@ import {
   InitializePaymentInput,
   InitializedPayment,
   PaymentProviderClient,
+  RefundPaymentInput,
   VerifiedPayment,
 } from './payment-provider.client.js';
 
@@ -96,6 +97,18 @@ export class FlutterwaveClient extends PaymentProviderClient {
       currency: data.currency,
       transactionId: String(data.id),
     };
+  }
+
+  async refund(input: RefundPaymentInput): Promise<void> {
+    const secretKey = this.assertConfigured();
+    await this.request(
+      `/transactions/${encodeURIComponent(input.transactionId)}/refund`,
+      {
+        method: 'POST',
+        secretKey,
+        body: { amount: input.amount / 100 },
+      },
+    );
   }
 
   private async request<T>(

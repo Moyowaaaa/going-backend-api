@@ -7,11 +7,15 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { LogoutDto, RefreshDto } from './dto/refresh.dto.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
+import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
+import { ResetPasswordDto } from './dto/reset-password.dto.js';
+import { VerifyEmailDto } from './dto/verify-email.dto.js';
 import { AuthGuard } from './guards/auth.guards.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from './decorators/current-user.decorator.js';
@@ -45,12 +49,15 @@ import {
   ApiValidationError,
 } from '../common/decorators/api-error.decorator.js';
 
+const AUTH_THROTTLE = { default: { limit: 10, ttl: 60_000 } };
+
 @ApiControllerTag('Auth')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('register')
+  @Throttle(AUTH_THROTTLE)
   @ApiCreate({
     summary: 'Register a user',
     description:
@@ -72,6 +79,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @Throttle(AUTH_THROTTLE)
   @ApiCreate({
     summary: 'Log in',
     description:
@@ -101,7 +109,68 @@ export class AuthController {
     return this.authService.login(data);
   }
 
+  @Post('forgot-password')
+  @Throttle(AUTH_THROTTLE)
+  @ApiCreate({
+    summary: 'Request a password reset',
+    description:
+      'Sends a reset email when the address belongs to an account. The response is the same either way, so this route cannot be used to discover registered emails.',
+    responseDescription: 'Reset requested.',
+    example: { message: 'If that email is registered, we sent a reset link.' },
+  })
+  @ApiValidationError('The body failed validation.', ['email must be an email'])
+  forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.authService.forgotPassword(dto);
+  }
+
+  @Post('reset-password')
+  @Throttle(AUTH_THROTTLE)
+  @ApiCreate({
+    summary: 'Reset a password',
+    description:
+      'Sets a new password from a one-time token and revokes every refresh session of that account.',
+    responseDescription: 'Password updated.',
+    example: { message: 'Password updated. Sign in with your new password.' },
+  })
+  @ApiValidationError('The body failed validation.', [
+    'password must be longer than or equal to 8 characters',
+  ])
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.authService.resetPassword(dto);
+  }
+
+  @Post('verify-email')
+  @Throttle(AUTH_THROTTLE)
+  @ApiCreate({
+    summary: 'Verify an email address',
+    description: 'Marks the account email as verified from a one-time token.',
+    responseDescription: 'Email verified.',
+    example: { message: 'Email verified.' },
+  })
+  @ApiValidationError('The body failed validation.', [
+    'token must be longer than or equal to 16 characters',
+  ])
+  verifyEmail(@Body() dto: VerifyEmailDto) {
+    return this.authService.verifyEmail(dto);
+  }
+
+  @Post('resend-verification')
+  @UseGuards(AuthGuard)
+  @Throttle(AUTH_THROTTLE)
+  @ApiCreate({
+    summary: 'Resend the verification email',
+    description:
+      'Sends a new verification email to the signed-in user when the address is still unverified.',
+    responseDescription: 'Verification email sent.',
+    example: { message: 'Verification email sent.' },
+    protected: true,
+  })
+  resendVerification(@CurrentUser('id') userId: string) {
+    return this.authService.resendVerification(userId);
+  }
+
   @Post('refresh')
+  @Throttle(AUTH_THROTTLE)
   @ApiCreate({
     summary: 'Refresh tokens',
     description:
